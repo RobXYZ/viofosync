@@ -6,14 +6,14 @@
 
 - **Delete read-only clips from the dashcam**: `DELETE_RO_AFTER_DOWNLOAD` (Settings → Sync, off by default) extends delete-after-download, with its local-copy and size checks, and the Queue's *Delete from camera* action to the camera's `RO/` clips.
 - **Proxmox LXC scripts**: `proxmox/ct/viofosync.sh` creates a Debian 13 container running viofosync as a systemd service, and updates it when run inside the container. `proxmox/viofosync-storage.sh` puts the recordings on a Proxmox NFS storage. See *Proxmox LXC* in the README.
-- **nginx can serve video.** Put nginx in front with the ready-made `nginx/viofosync.conf`, and playing or downloading a clip sends the browser to nginx, which serves the file itself, so playback no longer waits on the app. nginx checks the login with the app every 30 seconds or so, in the background, so logging out stops video within 30 seconds, and video keeps playing while the app restarts. Nothing to set on the app. See "Serving video through nginx" in the README.
+- **nginx can serve video.** An optional config, `nginx/viofosync.conf`, serves clip and export video straight from the recordings folder, checking the login with the app. See *Serving video through nginx* in the README.
 
 ### Fixed
 
 - **Delete from dashcam failed on the A229 Pro** with Status -5 and left the clip on the card. The delete now sends the camera's drive path (`A:\DCIM\Movie\…`).
 - **Sync interval had no effect.** It now caps the wait between checks for the camera, up to 600 seconds.
 - **Front and rear clips stamped a second or two apart weren't paired.** Clips of the same kind within 3 seconds count as one capture in the archive, queue and exports.
-- **Constant buffering in Safari.** Safari abandons and reopens its video request every half second or so, and the server kept reading each abandoned request to the end of the clip. Dozens of these at once swamped the disk, especially through Docker Desktop's file sharing. Clip and export playback now stop reading as soon as the browser hangs up.
+- **Safari buffered constantly during playback.** Playback kept reading each abandoned request to the end of the file; it now stops when the browser drops the request.
 
 ## v2.8 — 2026-11-17
 

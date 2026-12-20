@@ -58,14 +58,9 @@ def me(auth: Auth = Depends(get_auth)) -> dict:
 
 @router.get("/check")
 async def check(request: Request) -> Response:
-    """204 if this request may use the app, 401 if not. nginx asks this
-    before serving /media/ files (``auth_request``) and caches a yes
-    for a short while.
-
-    The same rule as every other endpoint, but async and with nothing to
-    read from disk, so it answers straight away even while the app is
-    busy. (A sync dependency would wait for a worker thread.)
-    """
+    """204 if the request is logged in, 401 if not: nginx's
+    ``auth_request`` for /media/. Async so it doesn't wait for a worker
+    thread while the app is busy."""
     require_session(request, get_auth(request))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

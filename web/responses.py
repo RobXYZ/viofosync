@@ -21,19 +21,10 @@ MEDIA_PREFIX = "/media/"
 class VideoFileResponse(FileResponse):
     """A ``FileResponse`` that stops reading the file when the client hangs up.
 
-    Starlette's ``FileResponse`` streams the whole requested range to the end
-    even after the client has disconnected: uvicorn quietly discards the
-    writes, but every chunk is still read from disk. Browsers abandon video
-    requests constantly, and Safari above all: during playback it opens a
-    fresh open-ended ``Range: bytes=N-`` request roughly every 0.6 s and drops
-    the previous one after reading a few MB. Each abandoned request then kept
-    reading the rest of a multi-GB dashcam clip, so dozens of them ended up
-    competing for the disk (a slow one on Docker Desktop's file sharing) with
-    the reads playback actually needed, and Safari buffered constantly.
-
-    This listens for ``http.disconnect`` alongside the transfer, the same way
-    Starlette's ``StreamingResponse`` does, and cancels the transfer when it
-    arrives.
+    ``FileResponse`` reads the whole requested range even after a disconnect.
+    Safari drops and reopens open-ended video range requests several times a
+    second, so without this the abandoned reads swamp the disk. Like
+    ``StreamingResponse``, this cancels the transfer on ``http.disconnect``.
     """
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -53,11 +44,9 @@ def media_link(rel_path: str, filename: str | None = None) -> str:
     """The /media/ URL nginx serves ``rel_path`` (relative to the
     recordings folder) at.
 
-    With ``filename``, nginx sends the file as a download with that name.
-    It travels percent-encoded in ``name=``, which is exactly the form
-    ``Content-Disposition: attachment; filename*=UTF-8''…`` wants, so
-    nginx passes it through without decoding it. nginx ignores a name
-    with anything but those characters in it.
+    With ``filename``, nginx sends it as a download under that name. The
+    name is percent-encoded in ``name=``, the form ``filename*=UTF-8''…``
+    takes, so nginx copies it into the header as it is.
     """
     url = MEDIA_PREFIX + quote(rel_path)
     if filename:
@@ -78,20 +67,14 @@ def video_response(
     recordings: str,
     filename: str | None = None,
 ) -> Response:
-    """Serve a video, or send the browser to nginx for it.
+    """Serve a video, or redirect the browser to nginx for it.
 
-    nginx/viofosync.conf marks every request it passes on with the
-    ``X-Viofosync-Media`` header, overwriting any the browser sent. Then
-    the reply is a redirect to the file's /media/ URL. Browsers keep
-    using the URL they were redirected to for every following range
-    request and seek, so after this one request nginx serves the whole
-    clip itself, checking the login with the app now and then rather
-    than on every request. With ``filename`` it's a download under that
-    name, from either.
-
-    The caller has already checked the session and that the file exists.
-    Without nginx, or for a file outside the recordings folder, the app
-    serves it.
+    Requests that came through nginx/viofosync.conf carry
+    ``X-Viofosync-Media`` (nginx overwrites any the browser sent); they get
+    a redirect to the file's /media/ URL, which the browser then uses for
+    every range request. Otherwise, or for a file outside the recordings
+    folder, the app serves it. The caller has already checked the session
+    and that the file exists.
     """
     if request.headers.get(MEDIA_HEADER):
         root = os.path.abspath(recordings)

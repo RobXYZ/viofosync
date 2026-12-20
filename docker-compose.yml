@@ -41,10 +41,8 @@ services:
       # https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
       TZ: Europe/London
 
-  # Optional: nginx in front, serving clip video itself so playback
-  # doesn't wait on the app. Uncomment, and remove the app's "ports" above
-  # so it's reached through nginx. See "Serving video through nginx" in
-  # the README.
+  # Optional: nginx serving clip video. Uncomment and remove the app's
+  # "ports" above. See "Serving video through nginx" in the README.
   # nginx:
   #   image: nginx:1.27-alpine
   #   container_name: viofosync-nginx

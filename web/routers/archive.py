@@ -1164,11 +1164,9 @@ async def clip_filmstrip_jpg(request: Request, clip_id: int):
 
 @router.get("/clip/{clip_id}/video")
 def clip_video(request: Request, clip_id: int):
-    """Stream the MP4, with Range support so <video> seeking works.
-    With nginx in front, redirects to the file's /media/ URL for nginx
-    to serve; otherwise served directly, stopping when the browser
-    hangs up. Also the archive's download link: the dashcam filename
-    goes in Content-Disposition either way."""
+    """Stream the MP4 with Range support, or redirect to nginx (see
+    ``video_response``). Also the archive's download link, named after
+    the dashcam file."""
     clip = _fetch_clip(request, clip_id)
     return video_response(
         request,
