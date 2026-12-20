@@ -2,6 +2,9 @@ fastapi>=0.110
 # Pin below the starlette 1.x line: its TestClient deprecates httpx in favour
 # of the httpx2 fork, which breaks our test suite under filterwarnings=error.
 starlette<1.0
+# 4.16 closes a file even when its read is cancelled, which playback relies
+# on when the browser drops a video request.
+anyio>=4.16
 uvicorn[standard]>=0.29
 bcrypt>=4.1
 itsdangerous>=2.2
