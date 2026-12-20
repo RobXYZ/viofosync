@@ -657,11 +657,7 @@ class SyncWorker:
                 wait = 1.0   # immediately look for more
                 self._backoff_idx = 0
             else:
-                wait = float(
-                    BACKOFF_STEPS[
-                        min(self._backoff_idx, len(BACKOFF_STEPS) - 1)
-                    ]
-                )
+                wait = self._idle_wait()
                 self._backoff_idx = min(
                     self._backoff_idx + 1, len(BACKOFF_STEPS) - 1
                 )
@@ -674,6 +670,13 @@ class SyncWorker:
             except asyncio.TimeoutError:
                 pass
             self._kick.clear()
+
+    def _idle_wait(self) -> float:
+        """Seconds to sleep after a cycle that did no work: the current
+        backoff step, capped by SYNC_INTERVAL (read on every sleep)."""
+        step = BACKOFF_STEPS[min(self._backoff_idx, len(BACKOFF_STEPS) - 1)]
+        interval = self._provider.get().sync_interval_seconds
+        return float(min(step, interval))
 
     async def _retention_loop(self) -> None:
         """Enforce the archive caps on a fixed cadence, independent of

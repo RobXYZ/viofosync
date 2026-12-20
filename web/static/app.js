@@ -4050,6 +4050,11 @@ function renderSyncSection(pane) {
   renderField(pane, "ENABLE_SCHEDULED_SYNC", "Run scheduled sync", checkbox("ENABLE_SCHEDULED_SYNC"));
   renderField(pane, "SYNC_INTERVAL", "Sync interval (seconds)",
               textInput("SYNC_INTERVAL", { type: "number", min: 60, max: 86400 }));
+  const intervalNote = document.createElement("p");
+  intervalNote.className = "hint";
+  intervalNote.textContent =
+    "The longest wait between checks for the camera, up to 600 seconds.";
+  pane.appendChild(intervalNote);
   renderField(pane, "DOWNLOAD_ATTEMPTS", "Per-cycle retry count",
               textInput("DOWNLOAD_ATTEMPTS", { type: "number", min: 1, max: 10 }));
   renderField(pane, "MAX_DOWNLOAD_ATTEMPTS", "Total retry budget",

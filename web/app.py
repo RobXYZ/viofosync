@@ -87,12 +87,13 @@ def instance_label(name: str) -> str | None:
 def _sync_worker_action(keys: set, snap) -> str | None:
     """Decide how a settings change affects the sync worker.
 
-    Returns ``"start"``, ``"stop"``, or None (no relevant change).
-    Pure so the decision is unit-testable apart from the lifespan
-    wiring.
+    Returns ``"start"``, ``"stop"``, ``"kick"`` (SYNC_INTERVAL changed:
+    wake the worker so the new interval applies to its current sleep),
+    or None (no relevant change). Pure so the decision is unit-testable
+    apart from the lifespan wiring.
     """
     if not ({"ADDRESS", "ENABLE_SCHEDULED_SYNC"} & keys):
-        return None
+        return "kick" if "SYNC_INTERVAL" in keys else None
     if snap.enable_scheduled_sync and snap.address:
         return "start"
     return "stop"
@@ -307,6 +308,8 @@ async def lifespan(app: FastAPI):
         elif action == "stop" and worker._is_running():
             log.info("settings change: stopping sync worker")
             _tasks.spawn(worker.stop(), name="sync-worker-stop")
+        elif action == "kick" and worker._is_running():
+            worker.kick()
 
     app.state.settings_unsubscribes.append(
         provider.subscribe(_on_sync_settings_changed)
