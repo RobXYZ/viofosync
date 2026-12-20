@@ -31,6 +31,21 @@ jobs:
       - run: python -m ruff check .
       - run: python -m pytest -q
 
+  # The tests again on the Docker image's base image, whose SQLite is older
+  # than the runner's and rejects some SQL that newer versions accept.
+  test-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the tests on the Dockerfile's base image
+        run: |
+          base=$(awk '/^FROM /{print $2; exit}' Dockerfile)
+          docker run --rm -v "$PWD":/app -w /app \
+            -e PIP_ROOT_USER_ACTION=ignore -e PYTHONDONTWRITEBYTECODE=1 \
+            "$base" sh -c 'pip install -q -r requirements-dev.txt &&
+              python -c "import sqlite3; print(\"SQLite\", sqlite3.sqlite_version)" &&
+              python -m pytest -q -p no:cacheprovider'
+
   # Publishes to Docker Hub: :edge on main pushes, :X.Y + :latest on
   # version tags (v2.6 or 2.6 both work), and :<branch-name> on a
   # manual dispatch from any other branch (the experiment lane). PRs
@@ -40,7 +55,7 @@ jobs:
   # No linux/arm/v7: uvloop and httptools ship no armv7 wheels, and the
   # slim base image has no compiler to build them from source.
   docker:
-    needs: test
+    needs: [test, test-image]
     timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
