@@ -37,10 +37,10 @@ from ..db import Database
 from ..settings_schema import SCOPES
 from .naming import (
     camera_letter_sql,
-    capture_key_sql,
     day_key_sql,
     gps_sibling_sql,
     is_ro_source,
+    newest_capture_sql,
     ro_source_sql,
 )
 from .triage import TRIAGE_MAX_ATTEMPTS
@@ -65,7 +65,7 @@ def _gps_state(d: dict) -> Optional[str]:
     'ok'      = GPS fetched (gps_points > 0)
     'none'    = triaged with no fix, OR gave up after MAX unreadable attempts
     'pending' = still awaiting triage
-    None      = non-GPS lens with no GPS sibling at its timestamp (orphan) —
+    None      = non-GPS lens with no GPS sibling in its capture (orphan) —
                 there is no capture-level GPS fact to imply
 
     GPS is a capture-level fact carried by one lens (the front): that row's
@@ -413,28 +413,25 @@ def _stranded_sql(
 
 # Correlated match for a row's GPS-bearing sibling: ``f`` is the sibling
 # candidate, ``dq`` the row being tested. See naming.gps_sibling_sql for the
-# pairing rule (timestamp-prefix range, format-aware GPS-lens test; binds no
-# parameters — the registry letter is interpolated).
+# pairing rule (same capture by filename timestamp within the pair
+# tolerance, format-aware GPS-lens test; binds no parameters — the registry
+# letter is interpolated).
 GPS_SIBLING_SQL = gps_sibling_sql()
 
 # GPS-sibling join + columns for the listing queries: exposes the sibling's
 # triage columns as ``sib_*`` so :func:`_gps_state` can imply a non-GPS lens's
-# badge. Binds no parameters. Assumes one GPS-lens file per capture
-# timestamp — the same uniqueness every pairing consumer relies on (get_day,
-# the triage gate, remote_day_clips).
+# badge. Binds no parameters. Joining on one sibling id (the nearest in time,
+# then the lowest id) means the join never duplicates a row when two
+# GPS-bearing lenses fall within the tolerance.
 _SIB_COLS_SQL = (
     "f.id AS sib_id, f.triaged_at AS sib_triaged_at, "
     "f.gps_points AS sib_gps_points, f.triage_attempts AS sib_triage_attempts"
 )
 _SIB_JOIN_SQL = f"LEFT JOIN download_queue f ON {GPS_SIBLING_SQL}"
 
-# The capture key of the newest non-gone queue row — the only capture that
-# can still be actively recording. Its lenses are held until remote_complete=1.
-_CAPTURE_KEY_SQL = capture_key_sql("dq.filename")
-_NEWEST_CAPTURE_SQL = (
-    "SELECT MAX(" + capture_key_sql("filename") + ") "
-    "FROM download_queue WHERE state <> 'gone'"
-)
+# The newest non-gone capture is the only one that can still be actively
+# recording. Its lenses are held until remote_complete=1.
+_IN_NEWEST_CAPTURE_SQL = newest_capture_sql("dq.filename")
 
 
 def next_pending(
@@ -451,10 +448,9 @@ def next_pending(
     GPS-bearing sibling is still awaiting triage (``triaged_at IS NULL AND
     triage_attempts < TRIAGE_MAX_ATTEMPTS``) — so we never download a clip, or
     its paired lenses, ahead of triage. The sibling is the GPS-bearing lens
-    (letter from the registry) sharing the filename's timestamp prefix — NOT
-    the full stem: same-capture lenses share the recording second but can carry
-    different sequence numbers (see ``GPS_SIBLING_SQL``). The GPS lens is its
-    own sibling, and an orphan non-GPS clip (no GPS sibling) is not gated.
+    (letter from the registry) of the same capture, matched by filename
+    timestamp, not the full stem (see ``GPS_SIBLING_SQL``). The GPS lens is
+    its own sibling, and an orphan non-GPS clip (no GPS sibling) is not gated.
     If ``active_guard`` is set, every lens of the newest capture group is held
     until its ``remote_complete`` flag is set, since that capture may still be
     recording."""
@@ -474,7 +470,7 @@ def next_pending(
         params.append(TRIAGE_MAX_ATTEMPTS)
     if active_guard:
         sql += (
-            f" AND NOT ({_CAPTURE_KEY_SQL} = ({_NEWEST_CAPTURE_SQL})"
+            f" AND NOT ({_IN_NEWEST_CAPTURE_SQL}"
             f"          AND dq.remote_complete IS NULL)"
         )
     sql += " ORDER BY dq.priority DESC, dq.enqueued_at ASC LIMIT 1"
@@ -666,21 +662,27 @@ def list_page(
                        ) AS queue_position
                 FROM download_queue
                 WHERE state = 'pending'
+            ),
+            -- Cut the page first, then join each row's GPS sibling, so the
+            -- sibling search runs per_page times rather than once per row.
+            page AS (
+                SELECT dq.*,
+                       CASE
+                           WHEN dq.state = 'downloading' THEN 0
+                           ELSE p.queue_position
+                       END AS queue_position,
+                       {_held_sql(scope, alias="dq")} AS held,
+                       {_stranded_sql(scope, other_scope, alias="dq")} AS stranded
+                FROM download_queue dq
+                LEFT JOIN positions p ON dq.id = p.id
+                {where.replace("filename", "dq.filename") if where else ""}
+                ORDER BY {order}
+                LIMIT ? OFFSET ?
             )
-            SELECT dq.*,
-                   CASE
-                       WHEN dq.state = 'downloading' THEN 0
-                       ELSE p.queue_position
-                   END AS queue_position,
-                   {_held_sql(scope, alias="dq")} AS held,
-                   {_stranded_sql(scope, other_scope, alias="dq")} AS stranded,
-                   {_SIB_COLS_SQL}
-            FROM download_queue dq
-            LEFT JOIN positions p ON dq.id = p.id
+            SELECT dq.*, {_SIB_COLS_SQL}
+            FROM page dq
             {_SIB_JOIN_SQL}
-            {where.replace("filename", "dq.filename") if where else ""}
             ORDER BY {order}
-            LIMIT ? OFFSET ?
             """,
             params + [per_page, (page - 1) * per_page],
         ).fetchall()

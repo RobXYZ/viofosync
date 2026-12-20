@@ -30,6 +30,7 @@ from typing import Iterator, Optional
 
 from .services.naming import (
     camera_letter_sql,
+    capture_epoch_sql,
     event_type_sql,
     is_registry_camera_sql,
 )
@@ -351,6 +352,19 @@ class Database:
             f"                             {event_type_sql('filename')}) "
             f" WHERE (camera IS NULL OR event_type IS NULL) "
             f"   AND {is_registry_camera_sql('filename')}"
+        )
+
+        # Capture-time lookups: the GPS-sibling match and the archive's
+        # downloaded-sibling probe search by the filename's timestamp in
+        # seconds (naming.capture_epoch_sql), a range the planner serves
+        # from these indexes when the expression matches them exactly.
+        c.execute(
+            f"CREATE INDEX IF NOT EXISTS idx_queue_capture_epoch "
+            f"ON download_queue({capture_epoch_sql('filename')})"
+        )
+        c.execute(
+            f"CREATE INDEX IF NOT EXISTS idx_clip_index_capture_epoch "
+            f"ON clip_index({capture_epoch_sql('basename')})"
         )
 
     @contextmanager

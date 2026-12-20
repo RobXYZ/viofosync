@@ -44,7 +44,7 @@ from . import geofence as _geofence
 from . import locations as _locations
 from . import triage as _triage
 from .hub import Hub
-from .naming import capture_key_sql as _capture_key_sql
+from .naming import newest_capture_sql as _newest_capture_sql
 from .naming import is_ro_source as _is_ro_source
 from .profiles import profile_for
 
@@ -341,9 +341,8 @@ def run_recording_status_release(db, *, recording_state) -> int:
     unreachable, or unparseable). Only an explicit ``0`` releases — it sets
     ``remote_complete=1`` on every still-unconfirmed lens of the newest capture
     group. ``1`` or ``None`` release nothing, so the newest segment stays held
-    by default; a later supersession (a newer capture appears, so the held one
-    is no longer ``MAX(capture_key)``) frees the previous one via
-    ``next_pending``'s guard. Returns the number of rows released.
+    by default; a later supersession (a newer capture appears) frees the
+    previous one via ``next_pending``'s guard. Returns the number of rows released.
 
     Why not per-file: the record flag is camera-global, and on this firmware
     every lens of the newest capture is the one being written, so the whole
@@ -356,9 +355,7 @@ def run_recording_status_release(db, *, recording_state) -> int:
         cur = c.execute(
             "UPDATE download_queue SET remote_complete=1 "
             "WHERE state IN ('pending','failed') AND remote_complete IS NULL "
-            "  AND " + _capture_key_sql("filename") + " = ("
-            "     SELECT MAX(" + _capture_key_sql("filename") + ") "
-            "     FROM download_queue WHERE state <> 'gone')"
+            "  AND " + _newest_capture_sql("filename")
         )
         return cur.rowcount
 

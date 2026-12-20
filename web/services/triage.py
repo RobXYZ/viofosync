@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 import viofosync_lib as vfs
 
 from ..db import Database
-from .naming import gps_lens_sql, capture_key_sql
+from .naming import gps_lens_sql, newest_capture_sql
 
 log = logging.getLogger("viofosync.triage")
 
@@ -129,9 +129,7 @@ def select_targets(
             f"FROM download_queue "
             f"WHERE state='pending' AND triaged_at IS NULL "
             f"AND {gps_lens_sql()} "
-            f"AND NOT ({capture_key_sql('filename')} = ("
-            f"     SELECT MAX({capture_key_sql('filename')}) "
-            f"     FROM download_queue WHERE state <> 'gone') "
+            f"AND NOT ({newest_capture_sql('filename')} "
             f"  AND remote_complete IS NULL) "
             f"AND (recorded_at IS NULL OR ? - recorded_at >= "
             f"     (CASE WHEN event_type='parking' THEN ? ELSE ? END)) "
@@ -202,15 +200,11 @@ def triage_one(
         # no-GPS so its pair's download gate releases.
         now = int(time.time())
         with db.conn() as c:
-            newest = c.execute(
-                f"SELECT MAX({capture_key_sql('filename')}) FROM "
-                f"download_queue WHERE state <> 'gone'"
-            ).fetchone()[0]
-            key = c.execute(
-                f"SELECT {capture_key_sql('filename')} FROM download_queue "
+            in_newest = c.execute(
+                f"SELECT {newest_capture_sql('filename')} FROM download_queue "
                 f"WHERE id=?", (row["id"],)
             ).fetchone()[0]
-        is_unconfirmed_newest = (key == newest and not row.get("remote_complete"))
+        is_unconfirmed_newest = bool(in_newest) and not row.get("remote_complete")
         with db.write() as c:
             if is_unconfirmed_newest:
                 c.execute(

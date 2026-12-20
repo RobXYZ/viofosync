@@ -47,7 +47,7 @@ class _ExportCancelled(Exception):
 
 from ..db import Database
 from ..settings import SettingsProvider
-from . import durations, export_preview
+from . import durations, export_preview, pairing
 from . import tasks as _tasks
 from .naming import (
     EXPORT_JOB_TYPES,
@@ -999,19 +999,19 @@ class ExportWorker:
         clips: List[dict],
         required: tuple = ("front", "rear"),
     ):
-        # Viofo gives same-capture clips identical timestamps but
-        # consecutive sequences, so key on (timestamp, event_type)
-        # and pick the slot from the trailing letter of ``camera``
-        # (handles PF/PR/PT/PI too). ``required`` names the slots
-        # a group must have to count as a complete pair.
-        pairs: dict[tuple[int, str], dict] = {}
-        for c in clips:
-            kind = c.get("event_type") or "normal"
-            key = (c["timestamp"], kind)
-            pairs.setdefault(key, {})[pair_slot_of(c["camera"])] = c
+        # Group same-capture clips (pairing.group_captures); slot from
+        # the trailing letter of ``camera`` (handles PF/PR/PT/PI too).
+        # ``required`` names the slots a group must have to count as a
+        # complete pair.
+        groups = pairing.group_captures(
+            clips,
+            timestamp=lambda c: c["timestamp"],
+            kind=lambda c: c.get("event_type") or "normal",
+            slot=lambda c: pair_slot_of(c["camera"]),
+        )
         return [
-            p for p in sorted(pairs.items())
-            if all(s in p[1] for s in required)
+            ((ts, kind), p) for ts, kind, p in groups
+            if all(s in p for s in required)
         ]
 
     async def _concat(

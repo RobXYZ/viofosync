@@ -10,6 +10,7 @@
 
 - **Delete from dashcam failed on the A229 Pro** with Status -5 and left the clip on the card. The delete now sends the camera's drive path (`A:\DCIM\Movie\…`).
 - **Sync interval had no effect.** It now caps the wait between checks for the camera, up to 600 seconds.
+- **Front and rear clips stamped a second or two apart weren't paired.** Clips of the same kind within 3 seconds count as one capture in the archive, queue and exports.
 
 ## v2.8 — 2026-11-17
 

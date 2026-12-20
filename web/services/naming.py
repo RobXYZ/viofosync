@@ -35,6 +35,8 @@ from viofosync_lib.cameras import (  # noqa: F401 — re-exported
     pair_slot_of,
 )
 
+from .pairing import PAIR_TOLERANCE_S
+
 # --- Per-camera export job types, derived from the registry ----------
 #
 # Join types exist for every camera (``join_front`` … ``join_interior``).
@@ -254,28 +256,103 @@ def day_key_sql(col: str = "filename") -> str:
     )
 
 
-def gps_sibling_sql(col: str = "f.filename") -> str:
-    """Correlated SQL: ``col`` names the GPS-bearing sibling of the row
-    aliased ``dq``. Same-capture lenses share the filename's 16-char
-    timestamp prefix but NOT necessarily the sequence number (parking
-    captures give each lens its own), so the sibling is matched by prefix
-    range — usable with an index on ``col`` — never by rebuilding a sibling
-    filename from the stem. For a compact name the prefix spans the
-    timestamp + first sequence digit and the only possible match is the row
-    itself: a compact clip is its own GPS sibling."""
+def capture_key_sql(col: str = "filename") -> str:
+    """SQL: the clip's 14-digit ``YYYYMMDDHHMMSS`` capture key, normalized
+    across every filename layout (raw prefixes don't collate — ``'_'`` sorts
+    after ``'9'``). Sequence numbers do not affect it."""
+    return _stamp14_sql(col)
+
+
+def capture_epoch_sql(col: str = "filename") -> str:
+    """SQL: the filename's timestamp as integer seconds, for every layout.
+
+    The wall-clock stamp is read as if it were UTC, so the value is not a
+    true unix time; it is only for comparing and ordering clips, which it
+    does across minute, hour and day boundaries. Derived from the name, not
+    ``recorded_at`` (which the XML listing fills from the camera's own TIME
+    field), so every row and table agrees. ``db.py`` indexes this
+    expression on ``download_queue.filename`` and ``clip_index.basename``;
+    the planner matches the index only when the expression is spelled
+    exactly as here.
+    """
+    s = capture_key_sql(col)
     return (
-        f"{col} >= substr(dq.filename, 1, 16)"
-        f" AND {col} < substr(dq.filename, 1, 16) || '~'"
-        f" AND {gps_lens_sql(col)}"
+        f"CAST(strftime('%s', substr({s}, 1, 4) || '-' || substr({s}, 5, 2)"
+        f" || '-' || substr({s}, 7, 2) || ' ' || substr({s}, 9, 2)"
+        f" || ':' || substr({s}, 11, 2) || ':' || substr({s}, 13, 2))"
+        f" AS INTEGER)"
     )
 
 
-def capture_key_sql(col: str = "filename") -> str:
-    """SQL: the clip's 14-digit ``YYYYMMDDHHMMSS`` capture key, normalized
-    across every filename layout so ``MAX()`` and grouping are layout-safe
-    (raw prefixes don't collate — ``'_'`` sorts after ``'9'``). Same-capture
-    lenses share this key; sequence numbers do not affect it."""
-    return _stamp14_sql(col)
+def _same_kind_sql(col_a: str, col_b: str) -> str:
+    """SQL: both names are parking clips, or neither is — the split the
+    Python pairers make (``pairing.group_captures`` keyed on event_type)."""
+    return (
+        f"(({event_type_sql(col_a)}) = 'parking') "
+        f"= (({event_type_sql(col_b)}) = 'parking')"
+    )
+
+
+def same_capture_sql(col_a: str, col_b: str) -> str:
+    """SQL: two filenames belong to one capture — same parking/normal kind,
+    timestamps within ``pairing.PAIR_TOLERANCE_S`` (some cameras stamp a
+    capture's lenses a second or two apart). Range-shaped on ``col_a`` so
+    the expression index serves it."""
+    a, b = capture_epoch_sql(col_a), capture_epoch_sql(col_b)
+    return (
+        f"{a} BETWEEN {b} - {PAIR_TOLERANCE_S} AND {b} + {PAIR_TOLERANCE_S}"
+        f" AND {_same_kind_sql(col_a, col_b)}"
+    )
+
+
+def _other_lens_sibling_sql(alias: str, row: str) -> str:
+    """SQL: ``alias`` is a GPS-bearing lens of ``row``'s capture."""
+    a, r = f"{alias}.filename", f"{row}.filename"
+    return f"{same_capture_sql(a, r)} AND {gps_lens_sql(a)}"
+
+
+def gps_sibling_id_sql(row: str = "dq") -> str:
+    """Correlated SQL: the id of the GPS-bearing sibling of the
+    ``download_queue`` row aliased ``row``, or NULL.
+
+    A GPS-bearing lens (and a compact single-channel name, which is one) is
+    its own sibling and answers with its own id without searching. Any other
+    lens's sibling is a GPS-bearing lens of the same capture
+    (:func:`same_capture_sql`) — matched on the filename's timestamp, never
+    on the sequence number, which parking captures give each lens
+    separately. Where two match (two fronts within the tolerance), the
+    nearest in time wins, then the lowest id.
+
+    The distance is computed in a derived table, not in ORDER BY: SQLite
+    3.46 and older can't resolve an outer column referenced from a
+    subquery's ORDER BY."""
+    r = f"{row}.filename"
+    return (
+        f"CASE WHEN {gps_lens_sql(r)} THEN {row}.id ELSE ("
+        f"SELECT id FROM (SELECT s.id, abs({capture_epoch_sql('s.filename')}"
+        f" - {capture_epoch_sql(r)}) AS skew FROM download_queue s "
+        f"WHERE {_other_lens_sibling_sql('s', row)}) "
+        f"ORDER BY skew, id LIMIT 1) END"
+    )
+
+
+def gps_sibling_sql(alias: str = "f", row: str = "dq") -> str:
+    """Correlated SQL: the ``download_queue`` row aliased ``alias`` is the
+    GPS-bearing sibling of the row aliased ``row``
+    (:func:`gps_sibling_id_sql`). A rowid equality, so the planner looks the
+    sibling up by primary key whatever else the query filters on."""
+    return f"{alias}.id = {gps_sibling_id_sql(row)}"
+
+
+def newest_capture_sql(col: str = "filename") -> str:
+    """SQL: the clip belongs to the newest capture still on the camera
+    (newest non-gone queue row), within ``pairing.PAIR_TOLERANCE_S`` so a
+    lens stamped a second or two either side of the newest file counts."""
+    return (
+        f"{capture_epoch_sql(col)} >= ("
+        f"SELECT MAX({capture_epoch_sql('filename')}) FROM download_queue "
+        f"WHERE state <> 'gone') - {PAIR_TOLERANCE_S}"
+    )
 
 
 # --- Timeline camera channels -------------------------------------------

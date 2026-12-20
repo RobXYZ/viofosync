@@ -14,7 +14,6 @@ import asyncio
 import datetime as _dt
 import logging
 import os
-from collections import defaultdict
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -26,6 +25,7 @@ from ..services import tasks as _tasks
 from ..services import gps as gps_service
 from ..services import day_tracks
 from ..services import geofence as geofence_service
+from ..services import pairing
 from ..services import queue as q
 from ..services.gps import MAX_JOURNEY_BUFFER_S, expand_journey_window, _haversine_ll
 from ..services import locations as locations_service
@@ -39,6 +39,7 @@ from ..services.naming import (
     gps_lens_sql,
     is_ro_source,
     pair_slot_of,
+    same_capture_sql,
 )
 
 log = logging.getLogger("viofosync.archive")
@@ -207,8 +208,8 @@ def get_day(
     ro: bool = Query(True),
     show_geofenced: bool = Query(False),
 ) -> dict:
-    """All clips for a date, paired front+rear by
-    (timestamp, sequence)."""
+    """All clips for a date, paired into captures by event_type and
+    timestamp (within pairing.PAIR_TOLERANCE_S)."""
     try:
         _dt.date.fromisoformat(date)
     except ValueError:
@@ -251,62 +252,61 @@ def get_day(
                 pass
         return True
 
-    # Group cameras by (timestamp, event_type). Viofo clips from
-    # one capture share a timestamp but get consecutive sequence
-    # numbers, so keying on sequence wouldn't pair them.
-    # event_type keeps parking (PF/PR) separate from normal (F/R).
-    # Slot is the registry channel of the last letter, so PF/EF
-    # still = front.
+    # Group cameras into captures (pairing.group_captures). Lenses of one
+    # capture have their own sequence numbers, so they pair by timestamp;
+    # event_type keeps parking (PF/PR) separate from normal (F/R). Slot is
+    # the registry channel of the last letter, so PF/EF still = front.
     slots = [c.channel for c in CAMERAS]
-    pairs: dict[tuple[int, str], dict] = defaultdict(
-        lambda: dict.fromkeys([*slots, "sequence"])
+    groups = pairing.group_captures(
+        (dict(r) for r in rows if _in_range(r["timestamp"])),
+        timestamp=lambda r: r["timestamp"],
+        kind=lambda r: r["event_type"] or "normal",
+        slot=lambda r: pair_slot_of(r["camera"]),
     )
-    for r in rows:
-        if not _in_range(r["timestamp"]):
-            continue
-        kind = r["event_type"] or "normal"
-        key = (r["timestamp"], kind)
-        slot = pair_slot_of(r["camera"])
-        pairs[key][slot] = dict(r)
-        # Prefer the front sequence number for the pair; fall
-        # back to any other camera's if there's no front clip.
-        if slot == "front" or pairs[key]["sequence"] is None:
-            pairs[key]["sequence"] = r["sequence"]
 
     clips = []
     # Newest first, matching the SQL ORDER BY above.
-    for (ts, kind), pair in sorted(pairs.items(), reverse=True):
+    for ts, kind, pair in reversed(groups):
+        # Prefer the front sequence number for the pair; fall back to
+        # the earliest other camera's if there's no front clip.
+        lead = pair.get("front") or next(iter(pair.values()))
         clips.append({
             "timestamp": ts,
-            "sequence": pair["sequence"],
+            "sequence": lead["sequence"],
             "event_type": kind,
             "locked": 1 if any(
-                pair[s] and pair[s].get("locked") for s in slots
+                pair.get(s) and pair[s].get("locked") for s in slots
             ) else 0,
             "iso": _dt.datetime.fromtimestamp(ts).isoformat(),
-            **{s: pair[s] for s in slots},
+            **{s: pair.get(s) for s in slots},
         })
 
     # GPS Triage: only when enabled, append queued (not-downloaded) clips as
     # placeholder pairs (respecting the same kind + time-range filters).
     # remote_day_clips only returns clips with a known GPS trace, so track-less
     # footage never snaps onto a journey — it stays in the Queue tab until
-    # downloaded. When a (timestamp, event_type) is already covered by a
-    # downloaded pair, the remote pair's slots are merged into that pair's
-    # EMPTY slots (a half-downloaded capture: front done, rear still queued)
+    # downloaded. When a capture is already covered by a downloaded pair, the
+    # remote pair's slots are merged into that pair's EMPTY slots (a
+    # half-downloaded capture: front done, rear still queued)
     # rather than dropped — dropping would make the queued rear invisible and
     # undownloadable from the archive. Occupied slots always win, so a
     # downloaded clip never regresses to a ghost placeholder. With triage off,
     # the day view shows downloaded clips only.
     if _settings(request).gps_triage:
         kind_ok = {"normal": driving, "parking": parking, "ro": ro}
-        by_key = {(cl["timestamp"], cl["event_type"]): cl for cl in clips}
+        downloaded = list(clips)
         for rc in remote_day_clips(_db(request), date, show_geofenced):
             if not kind_ok.get(rc["event_type"], True):
                 continue
             if not _in_range(rc["timestamp"]):
                 continue
-            have = by_key.get((rc["timestamp"], rc["event_type"]))
+            have = min(
+                (cl for cl in downloaded
+                 if cl["event_type"] == rc["event_type"]
+                 and pairing.same_capture(cl["timestamp"], rc["timestamp"])),
+                key=lambda cl: abs(cl["timestamp"] - rc["timestamp"]),
+                default=None,
+            )
             if have is not None:
                 for s in slots:
                     if have[s] is None and rc[s] is not None:
@@ -400,9 +400,9 @@ def remote_day_clips(
     journey-organised, so a clip with no track has nowhere to sit and would
     land in "Ungrouped" (or snap onto the wrong journey). Only the GPS-bearing
     lens is ever triaged, so every lens qualifies via its GPS *sibling*
-    (``queue.GPS_SIBLING_SQL``: same timestamp prefix, GPS letter) — the
-    sibling's ``triaged_at``/``gps_points`` speak for the whole capture. The
-    sibling may already be downloaded (``done`` — its real sidecar carries the
+    (``queue.GPS_SIBLING_SQL``: same capture, GPS letter) — the sibling's
+    ``triaged_at``/``gps_points`` speak for the whole capture. The sibling
+    may already be downloaded (``done`` — its real sidecar carries the
     trace) but not ``gone`` (skeleton swept, no trace left). A sibling whose
     queue row was never triaged (downloaded before triage existed, or while it
     was off — ``purge_all`` clears the columns) still qualifies via its
@@ -441,8 +441,7 @@ def remote_day_clips(
                 )
                 OR EXISTS (
                   SELECT 1 FROM clip_index ci
-                  WHERE ci.basename >= substr(dq.filename, 1, 16)
-                    AND ci.basename < substr(dq.filename, 1, 16) || '~'
+                  WHERE {same_capture_sql('ci.basename', 'dq.filename')}
                     AND {gps_lens_sql('ci.basename')}
                     AND ci.has_gpx = 1
                 )
@@ -453,21 +452,25 @@ def remote_day_clips(
         ).fetchall()
 
     slots = [cam.channel for cam in CAMERAS]
-    pairs: dict = defaultdict(lambda: dict.fromkeys(slots))
-    for r in rows:
-        raw = r["event_type"] or "normal"
+
+    def _kind(r) -> str:
         # Match scanner._event_type_for, which classifies downloaded clips as
         # only 'ro' / 'parking' / 'normal' (impact 'event' clips collapse to
-        # 'normal'). Aligning here keeps get_day's (ts, event_type) de-dup key
-        # matching so a downloaded clip never leaves a ghost placeholder.
-        kind = "ro" if is_ro_source(r["source_dir"]) else (
+        # 'normal'). Aligning here keeps get_day's capture match on
+        # event_type so a downloaded clip never leaves a ghost placeholder.
+        raw = r["event_type"] or "normal"
+        return "ro" if is_ro_source(r["source_dir"]) else (
             "parking" if raw == "parking" else "normal")
-        ts = r["recorded_at"] or 0
-        key = (ts, kind)
-        slot = pair_slot_of(r["camera"] or "")
-        if slot not in slots:
-            continue
-        pairs[key][slot] = {
+
+    groups = pairing.group_captures(
+        (r for r in rows if pair_slot_of(r["camera"] or "") in slots),
+        timestamp=lambda r: r["recorded_at"] or 0,
+        kind=_kind,
+        slot=lambda r: pair_slot_of(r["camera"] or ""),
+    )
+    pairs = []
+    for ts, kind, group in groups:
+        pairs.append((ts, kind, {s: {
             "remote": True,
             "filename": r["filename"],
             "basename": r["filename"],
@@ -477,20 +480,20 @@ def remote_day_clips(
             "state": r["state"],
             "skip_reason": r["skip_reason"],
             "locked": r["locked"] or 0,
-        }
+        } for s, r in group.items()}))
 
     out = []
-    for (ts, kind), pair in sorted(pairs.items(), reverse=True):
+    for ts, kind, pair in reversed(pairs):
         out.append({
             "remote": True,
             "timestamp": ts,
             "sequence": 0,
             "event_type": kind,
             "locked": 1 if any(
-                pair[s] and pair[s].get("locked") for s in slots
+                pair.get(s) and pair[s].get("locked") for s in slots
             ) else 0,
             "iso": _dt.datetime.fromtimestamp(ts).isoformat() if ts else "",
-            **{s: pair[s] for s in slots},
+            **{s: pair.get(s) for s in slots},
         })
     return out
 
