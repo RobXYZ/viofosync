@@ -142,6 +142,19 @@ def test_put_delete_after_download_persists(authed_client) -> None:
     assert r.json()["editable"]["DELETE_AFTER_DOWNLOAD"] is True
 
 
+def test_get_settings_includes_delete_ro_after_download(authed_client) -> None:
+    body = authed_client.get("/api/settings").json()
+    assert body["editable"]["DELETE_RO_AFTER_DOWNLOAD"] is False
+
+
+def test_put_delete_ro_after_download_persists(authed_client) -> None:
+    r = authed_client.put("/api/settings", json={"DELETE_RO_AFTER_DOWNLOAD": True})
+    assert r.status_code == 200
+    assert r.json()["editable"]["DELETE_RO_AFTER_DOWNLOAD"] is True
+    r = authed_client.get("/api/settings")
+    assert r.json()["editable"]["DELETE_RO_AFTER_DOWNLOAD"] is True
+
+
 def test_address_fallback_round_trips(authed_client) -> None:
     # PUT the fallback, then GET it back through the editable projection.
     put = authed_client.put("/api/settings", json={"ADDRESS_FALLBACK": "10.0.0.9"})

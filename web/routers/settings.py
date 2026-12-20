@@ -51,6 +51,7 @@ def _editable_values(snap) -> dict[str, Any]:
         "DERIVE_THUMBS_EAGER": snap.derive_thumbs_eager,
         "DERIVE_FILMSTRIPS_EAGER": snap.derive_filmstrips_eager,
         "DELETE_AFTER_DOWNLOAD": snap.delete_after_download,
+        "DELETE_RO_AFTER_DOWNLOAD": snap.delete_ro_after_download,
         "PRIMARY_SCOPE": snap.primary_scope,
         "PRIMARY_GPS_TRIAGE": snap.primary_gps_triage,
         "ALTERNATIVE_SCOPE": snap.alternative_scope,

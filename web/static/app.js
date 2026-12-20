@@ -4061,12 +4061,20 @@ function renderSyncSection(pane) {
     "Delete clips from dashcam after download",
     checkbox("DELETE_AFTER_DOWNLOAD"),
   );
+  renderField(
+    pane,
+    "DELETE_RO_AFTER_DOWNLOAD",
+    "Also delete the dashcam's read-only (locked) clips",
+    checkbox("DELETE_RO_AFTER_DOWNLOAD"),
+  );
   const dnote = document.createElement("p");
   dnote.className = "hint";
   dnote.textContent =
-    "Frees space on the dashcam SD card by removing each clip from the device " +
-    "once it's safely downloaded and verified. Read-only / locked clips are never " +
-    "deleted. This is irreversible — make sure your local archive is the master copy.";
+    "Removes each clip from the dashcam once it's downloaded and verified. " +
+    "The dashcam's read-only clips are kept unless the second option is ticked; " +
+    "it also applies to the Queue's “Delete from camera” action, which " +
+    "doesn't wait for a download. Deleting is irreversible — make sure your " +
+    "local archive is the master copy.";
   pane.appendChild(dnote);
 }
 

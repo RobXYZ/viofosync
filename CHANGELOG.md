@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **Delete read-only clips from the dashcam**: `DELETE_RO_AFTER_DOWNLOAD` (Settings → Sync, off by default) extends delete-after-download, with its local-copy and size checks, and the Queue's *Delete from camera* action to the camera's `RO/` clips.
+
 ### Fixed
 
 - **Delete from dashcam failed on the A229 Pro** with Status -5 and left the clip on the card. The delete now sends the camera's drive path (`A:\DCIM\Movie\…`).

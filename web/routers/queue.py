@@ -231,7 +231,10 @@ def delete_from_camera_route(body: DeleteFromCamera, request: Request) -> dict:
     addr = snap.address
     if not addr:
         return {"ok": False, "error": "no dashcam address configured"}
-    res = q.delete_from_camera(request.app.state.db, body.filenames, f"http://{addr}")
+    res = q.delete_from_camera(
+        request.app.state.db, body.filenames, f"http://{addr}",
+        delete_ro=snap.delete_ro_after_download,
+    )
     q.emit_queue_changed(request.app.state.db, request.app.state.hub)
     return {"ok": True, **res}
 

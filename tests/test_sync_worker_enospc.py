@@ -82,6 +82,7 @@ def _snap():
     s.alternative_gps_triage = False
     s.gps_extract = False
     s.delete_after_download = False
+    s.delete_ro_after_download = False
     s.download_attempts = 3
     s.timeout = 5.0
     s.max_attempts = 5

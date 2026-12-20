@@ -21,6 +21,7 @@ def _snap(tmp_path):
         gps_extract=True, gps_triage=True,
         derive_thumbs_eager=True, derive_filmstrips_eager=True,
         delete_after_download=False,
+        delete_ro_after_download=False,
         primary_scope="everything", primary_gps_triage=True,
         alternative_scope="ro_only", alternative_gps_triage=True,
         locations=[],

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import pytest
+
 from web.services.sync_worker import (
     _maybe_delete_from_dashcam,
     _should_delete_after_download,
@@ -334,3 +336,80 @@ def test_size_mismatch_broadcast_includes_sizes(tmp_path) -> None:
     assert ev["ok"] is False
     assert ev["local_size"] == 999
     assert ev["remote_size"] == 1000
+
+
+# ---- delete_ro: the camera's read-only (RO/) clips ----
+
+@pytest.mark.parametrize("source_dir", [
+    "/DCIM/Movie/RO/X.MP4",
+    "A:\\DCIM\\Movie\\RO\\X.MP4",
+])
+def test_should_delete_ro_clip_when_delete_ro_on(source_dir) -> None:
+    item = _Item("X.MP4", source_dir, 1000)
+    ok, reason = _should_delete_after_download(
+        item, dest_path="/tmp/X.MP4",
+        delete_enabled=True,
+        local_size=1000,
+        local_exists=True,
+        delete_ro=True,
+    )
+    assert (ok, reason) == (True, "ok")
+
+
+def test_should_delete_ro_needs_delete_after_download_too() -> None:
+    item = _Item("X.MP4", "/DCIM/Movie/RO/X.MP4", 1000)
+    ok, reason = _should_delete_after_download(
+        item, dest_path="/tmp/X.MP4",
+        delete_enabled=False,
+        local_size=1000,
+        local_exists=True,
+        delete_ro=True,
+    )
+    assert (ok, reason) == (False, "setting_off")
+
+
+def test_should_delete_ro_still_refuses_missing_local_copy() -> None:
+    item = _Item("X.MP4", "/DCIM/Movie/RO/X.MP4", 1000)
+    ok, reason = _should_delete_after_download(
+        item, dest_path="/tmp/X.MP4",
+        delete_enabled=True,
+        local_size=0,
+        local_exists=False,
+        delete_ro=True,
+    )
+    assert (ok, reason) == (False, "local_missing")
+
+
+def test_should_delete_ro_still_refuses_size_mismatch() -> None:
+    item = _Item("X.MP4", "/DCIM/Movie/RO/X.MP4", 1000)
+    ok, reason = _should_delete_after_download(
+        item, dest_path="/tmp/X.MP4",
+        delete_enabled=True,
+        local_size=999,
+        local_exists=True,
+        delete_ro=True,
+    )
+    assert (ok, reason) == (False, "size_mismatch")
+
+
+def test_maybe_delete_ro_clip_only_with_delete_ro(tmp_path) -> None:
+    item = _Item("X.MP4", "/DCIM/Movie/RO/X.MP4", 100)
+    dest_path = tmp_path / "X.MP4"
+    dest_path.write_bytes(b"a" * 100)
+    calls = []
+
+    def fake_delete(base_url, source_dir, filename, **kwargs):
+        calls.append(filename)
+        return True
+
+    with patch("web.services.sync_worker.vfs.delete_dashcam_file", fake_delete):
+        _maybe_delete_from_dashcam(
+            item=item, dest_path=str(dest_path),
+            delete_enabled=True, base_url="http://cam",
+        )
+        assert calls == []
+        _maybe_delete_from_dashcam(
+            item=item, dest_path=str(dest_path),
+            delete_enabled=True, base_url="http://cam", delete_ro=True,
+        )
+    assert calls == ["X.MP4"]

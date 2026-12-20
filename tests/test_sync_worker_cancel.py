@@ -64,6 +64,7 @@ async def test_download_one_cancel_resets_to_pending(tmp_path, monkeypatch):
         timeout=10,
         gps_extract=False,
         delete_after_download=False,
+        delete_ro_after_download=False,
         max_attempts=5,
     )
     hub = _Hub()

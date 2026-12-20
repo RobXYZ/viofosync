@@ -97,6 +97,9 @@ class SettingsModel(BaseModel):
     # timeline view.
     DERIVE_FILMSTRIPS_EAGER: bool = False
     DELETE_AFTER_DOWNLOAD: bool = False
+    # Extends DELETE_AFTER_DOWNLOAD and the manual delete-from-camera
+    # action to the camera's RO/ clips.
+    DELETE_RO_AFTER_DOWNLOAD: bool = False
     TIMEOUT: int = Field(default=10, ge=1, le=60)
     DOWNLOAD_ATTEMPTS: int = Field(default=3, ge=1, le=10)
     MAX_DOWNLOAD_ATTEMPTS: int = Field(default=5, ge=1, le=20)
@@ -245,7 +248,7 @@ class SettingsModel(BaseModel):
 EDITABLE_KEYS = {
     "ADDRESS", "ADDRESS_FALLBACK", "IMPORT_PATH", "INSTANCE_NAME", "GROUPING", "HTML", "GPS_EXTRACT",
     "DERIVE_THUMBS_EAGER", "DERIVE_FILMSTRIPS_EAGER",
-    "DELETE_AFTER_DOWNLOAD",
+    "DELETE_AFTER_DOWNLOAD", "DELETE_RO_AFTER_DOWNLOAD",
     "TIMEOUT", "DOWNLOAD_ATTEMPTS", "MAX_DOWNLOAD_ATTEMPTS", "SYNC_INTERVAL",
     "ENABLE_SCHEDULED_SYNC", "WEB_HOST", "WEB_PORT", "EXPORT_ENCODER",
     "NOMINATIM_EMAIL", "GEOCODE_ENABLED",

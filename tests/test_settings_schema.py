@@ -268,3 +268,17 @@ def test_instance_name_defaults_and_validates() -> None:
 def test_instance_name_is_editable() -> None:
     out = validate_partial({"INSTANCE_NAME": " Car B "})
     assert out == {"INSTANCE_NAME": "Car B"}
+
+
+def test_delete_ro_after_download_default_false() -> None:
+    model = SettingsModel(**DEFAULT_VALUES)
+    assert model.DELETE_RO_AFTER_DOWNLOAD is False
+
+
+def test_delete_ro_after_download_in_editable_keys() -> None:
+    assert "DELETE_RO_AFTER_DOWNLOAD" in EDITABLE_KEYS
+
+
+def test_delete_ro_after_download_partial_update_coerces_string() -> None:
+    out = validate_partial({"DELETE_RO_AFTER_DOWNLOAD": "1"})
+    assert out == {"DELETE_RO_AFTER_DOWNLOAD": True}

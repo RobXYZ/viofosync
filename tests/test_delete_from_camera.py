@@ -57,6 +57,30 @@ def test_delete_from_camera_skips_ro_in_xml_listing_mode(tmp_path):
     assert res == {"deleted": 0, "skipped": 1, "errors": 0}
 
 
+def test_delete_from_camera_deletes_ro_when_delete_ro(tmp_path):
+    from web.services.queue import delete_from_camera
+    rec, db = _env(tmp_path)
+    _q(db, "R.MP4", "A:\\DCIM\\Movie\\RO\\R.MP4")
+    with patch("web.services.queue.vfs.delete_dashcam_file", return_value=True) as m:
+        res = delete_from_camera(db, ["R.MP4"], "http://cam", delete_ro=True)
+    m.assert_called_once_with(
+        "http://cam", "A:\\DCIM\\Movie\\RO\\R.MP4", "R.MP4", timeout=10.0,
+    )
+    assert res == {"deleted": 1, "skipped": 0, "errors": 0}
+
+
+def test_delete_from_camera_delete_ro_still_skips_user_locked(tmp_path):
+    """viofosync's own retain flag is separate from the camera's RO folder."""
+    from web.services.queue import delete_from_camera
+    rec, db = _env(tmp_path)
+    _q(db, "L.MP4", "/DCIM/Movie/L.MP4", locked=1)
+    _q(db, "LR.MP4", "/DCIM/Movie/RO/LR.MP4", locked=1)
+    with patch("web.services.queue.vfs.delete_dashcam_file", return_value=True) as m:
+        res = delete_from_camera(db, ["L.MP4", "LR.MP4"], "http://cam", delete_ro=True)
+    m.assert_not_called()
+    assert res == {"deleted": 0, "skipped": 2, "errors": 0}
+
+
 class _Resp:
     """The camera's reply to cmd 4003: Status 0 when it deleted the file."""
     status = 200
@@ -209,3 +233,24 @@ def test_delete_from_camera_endpoint_success(authed_client):
     assert data["deleted"] == 1
     assert data["skipped"] == 0
     assert data["errors"] == 0
+
+
+def test_delete_from_camera_endpoint_follows_delete_ro_setting(authed_client):
+    db = authed_client.app.state.db
+    with db.write() as c:
+        c.execute(
+            "INSERT INTO download_queue (filename, source_dir, state, locked, enqueued_at) "
+            "VALUES ('R.MP4', '/DCIM/Movie/RO/R.MP4', 'pending', 0, 1)"
+        )
+    with patch("web.services.queue.vfs.delete_dashcam_file", return_value=True):
+        r = authed_client.post(
+            "/api/queue/delete-from-camera", json={"filenames": ["R.MP4"]}
+        )
+        assert r.json()["skipped"] == 1
+        assert authed_client.put(
+            "/api/settings", json={"DELETE_RO_AFTER_DOWNLOAD": True},
+        ).status_code == 200
+        r = authed_client.post(
+            "/api/queue/delete-from-camera", json={"filenames": ["R.MP4"]}
+        )
+    assert r.json()["deleted"] == 1

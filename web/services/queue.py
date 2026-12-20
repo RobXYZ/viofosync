@@ -1202,12 +1202,13 @@ def set_locked(db: Database, filenames: List[str], locked: bool = True) -> int:
 
 def delete_from_camera(
     db: Database, filenames: List[str], base_url: str, *, timeout: float = 10.0,
+    delete_ro: bool = False,
 ) -> dict:
-    """Delete the given clips from the dashcam SD card (cmd=4003). Skips clips
-    the user has locked (retain indefinitely) and dashcam RO clips (source_dir
-    under /RO/ — firmware write-protected). On a successful delete the queue row
-    becomes 'gone' (no longer on the camera). Network failures are counted, not
-    raised. Returns {deleted, skipped, errors}."""
+    """Delete the given clips from the dashcam SD card (cmd=4003). Always skips
+    clips the user has locked; skips dashcam RO clips (source_dir under /RO/)
+    unless ``delete_ro``. On a successful delete the queue row becomes 'gone'.
+    Network failures are counted, not raised. Returns {deleted, skipped,
+    errors}."""
     if not filenames:
         return {"deleted": 0, "skipped": 0, "errors": 0}
     ph = ",".join("?" * len(filenames))
@@ -1220,7 +1221,7 @@ def delete_from_camera(
     gone: List[str] = []
     for r in rows:
         sd = r["source_dir"] or ""
-        if r["locked"] or is_ro_source(sd):
+        if r["locked"] or (not delete_ro and is_ro_source(sd)):
             skipped += 1
             continue
         if vfs.delete_dashcam_file(base_url, sd, r["filename"], timeout=timeout):

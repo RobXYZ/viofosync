@@ -127,15 +127,20 @@ def _should_delete_after_download(
     delete_enabled: bool,
     local_size: int,
     local_exists: bool,
+    delete_ro: bool = False,
 ) -> tuple[bool, str]:
     """The three-guard decision. Pure function — no side effects.
     Returns ``(ok_to_delete, reason)`` where reason is one of
     ``setting_off`` / ``locked`` / ``local_missing`` /
     ``size_mismatch`` / ``ok``.
+
+    A clip in the camera's RO/ folder is refused as ``locked`` unless
+    ``delete_ro`` is set; the local-copy and size guards apply to it
+    either way.
     """
     if not delete_enabled:
         return False, "setting_off"
-    if _is_ro_source(item.source_dir):
+    if not delete_ro and _is_ro_source(item.source_dir):
         return False, "locked"
     if not local_exists:
         return False, "local_missing"
@@ -151,6 +156,7 @@ def _maybe_delete_from_dashcam(
     delete_enabled: bool,
     base_url: str,
     sink: "WebSink | None" = None,
+    delete_ro: bool = False,
 ) -> None:
     """Apply the three-guard check and, if all pass, ask the
     dashcam to delete the clip. Failure-to-delete is logged at
@@ -172,6 +178,7 @@ def _maybe_delete_from_dashcam(
         delete_enabled=delete_enabled,
         local_size=local_size,
         local_exists=local_exists,
+        delete_ro=delete_ro,
     )
     if not ok:
         if reason == "locked":
@@ -1187,6 +1194,7 @@ class SyncWorker:
                         delete_enabled=snap.delete_after_download,
                         base_url=base,
                         sink=sink,
+                        delete_ro=snap.delete_ro_after_download,
                     )
                     log.info(
                         "post-download tasks for %s: gpx=%.1fs, "
