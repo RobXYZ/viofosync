@@ -134,6 +134,7 @@ confirm() {
 
 # Runs as the app's user inside the container, so it tests what the app sees.
 write_test() {
+  # shellcheck disable=SC2016  # $1 expands in the container's sh, not here
   pct exec "$1" -- runuser -u viofosync -- \
     sh -c 'f="$1/.viofosync-write-test" && touch "$f" && rm "$f"' sh "$RECORDINGS_MP"
 }
