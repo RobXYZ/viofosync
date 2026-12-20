@@ -57,3 +57,6 @@ requirements-dev.txt
 tmp
 **/*.tmp
 **/*.bak
+
+# --- Proxmox LXC scripts (run on the host, not in the image) ---
+proxmox

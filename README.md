@@ -30,6 +30,7 @@ Self-hosted web app for syncing, browsing, and exporting recordings from a Viofo
 
 - [Features](#features)
 - [Getting started](#getting-started)
+  - [Proxmox LXC](#proxmox-lxc)
 - [Configuration](#configuration)
 - [Home Assistant](#home-assistant-via-mqtt)
 - [Camera control](#camera-control)
@@ -46,7 +47,7 @@ Self-hosted web app for syncing, browsing, and exporting recordings from a Viofo
 > - **Viofo special firmware** to keep station mode always-on (supplied by Viofo support on request)
 > - **Hardwire kit** (Viofo HK4) to keep the camera powered when parked - a dedicated dashcam battery is recommended for extended downloads
 > - **Reserved IP** for the dashcam on your router, so it doesn't change
-> - **NAS or always-on host** with large storage that can run Docker
+> - **NAS or always-on host** with large storage that can run Docker or a [Proxmox LXC](#proxmox-lxc)
 > - **Optional: hardware video encoder + fast LAN** - recommended for the video editing features
 
 ### Tested cameras
@@ -113,6 +114,24 @@ Confirm it engaged with `docker exec <container> vainfo`, and check the startup 
 
 > [!NOTE]
 > On arm64 hosts QuickSync won't probe-pass; exports degrade to VAAPI or software automatically.
+
+### Proxmox LXC
+
+[`proxmox/`](proxmox/) holds [community-scripts](https://community-scripts.org)-style scripts that install viofosync natively (no Docker) in a Debian 13 LXC. Run this in the Proxmox host's shell:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/RobXYZ/viofosync/main/proxmox/ct/viofosync.sh)"
+```
+
+Then open `http://<container-ip>:8080` for the setup wizard. Config is in `/var/lib/viofosync/config` and recordings in `/var/lib/viofosync/recordings`; logs are in `journalctl -u viofosync`. To update, run the same command in the container's console.
+
+To keep recordings on a NAS, add the share under *Datacenter → Storage → Add → NFS*, with the export squashing users (Synology: *Map all users to admin*), then run this on the host:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/RobXYZ/viofosync/main/proxmox/viofosync-storage.sh)"
+```
+
+Keep the config folder on the container's own disk: SQLite on network storage can lock or corrupt.
 
 ## Configuration
 
