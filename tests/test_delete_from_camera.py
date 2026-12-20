@@ -105,7 +105,7 @@ def test_delete_from_camera_sends_real_listing_path(tmp_path, filepath):
     with patch("urllib.request.urlopen", fake_urlopen):
         res = q.delete_from_camera(db, [name], "http://cam")
     assert urls == [
-        f"http://cam/?custom=1&cmd=4003&str=/DCIM/Movie/{name}"
+        f"http://cam/?custom=1&cmd=4003&str=A:%5CDCIM%5CMovie%5C{name}"
     ]
     assert res == {"deleted": 1, "skipped": 0, "errors": 0}
 

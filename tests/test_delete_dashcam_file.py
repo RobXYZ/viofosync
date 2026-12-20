@@ -2,7 +2,7 @@
 
 We mock urllib.request.urlopen so the tests don't hit a real
 dashcam. The helper builds the URL — the assertions check we
-hit /?custom=1&cmd=4003&str=<path>, and count a delete as made only when
+hit /?custom=1&cmd=4003&str=<drive path, URL-encoded>, and count a delete as made only when
 the camera's reply says so.
 
 The ``filepath`` argument is what the queue stores in ``source_dir``:
@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from viofosync_lib import dashcam_path, delete_dashcam_file
+from viofosync_lib import camera_drive_path, dashcam_path, delete_dashcam_file
 
 # The camera's answer to a delete it made (cmd 4003): Status 0. Any other
 # Status is a delete it didn't make.
@@ -57,7 +57,7 @@ def test_delete_returns_true_on_success() -> None:
     assert ok is True
     assert captured["url"] == (
         "http://192.168.1.230/?custom=1&cmd=4003"
-        "&str=/DCIM/Movie/2026_0508_104020_001234F.MP4"
+        "&str=A:%5CDCIM%5CMovie%5C2026_0508_104020_001234F.MP4"
     )
     assert captured["timeout"] == 5.0
 
@@ -149,16 +149,18 @@ def _capture_urls():
 
 
 @pytest.mark.parametrize("filepath, expected", [
-    # HTML listing mode: the href, already absolute.
-    (f"/DCIM/Movie/{_NAME}", f"/DCIM/Movie/{_NAME}"),
-    (f"/DCIM/Movie/Parking/{_NAME}", f"/DCIM/Movie/Parking/{_NAME}"),
-    # XML listing mode: FPATH, drive letter + backslashes (A: SD, B: SSD).
-    (f"A:\\DCIM\\Movie\\{_NAME}", f"/DCIM/Movie/{_NAME}"),
-    (f"B:\\DCIM\\Movie\\Parking\\{_NAME}", f"/DCIM/Movie/Parking/{_NAME}"),
+    # HTML listing mode: the href, no drive letter — the SD card's A:.
+    (f"/DCIM/Movie/{_NAME}", f"A:%5CDCIM%5CMovie%5C{_NAME}"),
+    (f"/DCIM/Movie/Parking/{_NAME}", f"A:%5CDCIM%5CMovie%5CParking%5C{_NAME}"),
+    # XML listing mode: FPATH, drive letter kept (A: SD, B: SSD).
+    (f"A:\\DCIM\\Movie\\{_NAME}", f"A:%5CDCIM%5CMovie%5C{_NAME}"),
+    (f"B:\\DCIM\\Movie\\Parking\\{_NAME}",
+     f"B:%5CDCIM%5CMovie%5CParking%5C{_NAME}"),
 ])
 def test_delete_sends_the_clips_own_path_once(filepath, expected) -> None:
-    """The path is the listing filepath normalised — the filename is
-    not appended a second time."""
+    """The path is the clip's drive path, URL-encoded with the colon
+    left as is (what an A229 Pro deletes on; it answers Status -5 to
+    /DCIM/...) — the filename is not appended a second time."""
     urls, fake_urlopen = _capture_urls()
     with patch("urllib.request.urlopen", fake_urlopen):
         ok = delete_dashcam_file("http://192.168.1.230", filepath, _NAME)
@@ -196,3 +198,15 @@ def test_delete_refuses_a_path_that_is_not_this_clip(filepath, caplog) -> None:
 ])
 def test_dashcam_path_normalises_both_listing_modes(filepath, expected) -> None:
     assert dashcam_path(filepath) == expected
+
+
+@pytest.mark.parametrize("filepath, expected", [
+    ("/DCIM/Movie/X.MP4", "A:\\DCIM\\Movie\\X.MP4"),
+    ("DCIM/Movie/RO/X.MP4", "A:\\DCIM\\Movie\\RO\\X.MP4"),
+    ("A:\\DCIM\\Movie\\X.MP4", "A:\\DCIM\\Movie\\X.MP4"),
+    ("B:\\DCIM\\Movie\\Parking\\X.MP4", "B:\\DCIM\\Movie\\Parking\\X.MP4"),
+])
+def test_camera_drive_path_keeps_the_drive_or_defaults_to_the_sd_card(
+    filepath, expected,
+) -> None:
+    assert camera_drive_path(filepath) == expected

@@ -22,6 +22,7 @@ import logging
 import posixpath
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # Re-export the public API.
@@ -84,6 +85,21 @@ def dashcam_path(filepath: str) -> str:
     return "/" + cleaned.lstrip("/")
 
 
+def camera_drive_path(filepath: str) -> str:
+    """A listing ``Recording.filepath`` in the camera's own drive form:
+    ``A:\\DCIM\\Movie\\X.MP4``, the shape the XML listing reports in
+    ``<FPATH>``.
+
+    A drive letter the listing gave (``A:`` for the SD card, ``B:`` for
+    an SSD) is kept. A path without one (the HTML listing, which only
+    shows the SD card's ``/DCIM/Movie`` directories) gets ``A:``.
+    Separators become backslashes.
+    """
+    m = re.match(r"^([A-Z]):", filepath or "")
+    drive = m[0] if m else "A:"
+    return drive + dashcam_path(filepath).replace("/", "\\")
+
+
 # The camera's verdict in its reply to a command: 0 is success.
 _STATUS_RE = re.compile(r"<Status>\s*(-?\d+)\s*</Status>")
 
@@ -102,9 +118,14 @@ def delete_dashcam_file(
     listing mode's shape (see :func:`dashcam_path`). It is not a
     directory: the filename is not appended to it.
 
-    Confirmed protocol against the A229 Pro:
+    Confirmed protocol against an A229 Pro:
 
-        GET <base_url>/?custom=1&cmd=4003&str=<absolute-path>
+        GET <base_url>/?custom=1&cmd=4003&str=A:%5CDCIM%5CMovie%5CX.MP4
+
+    that is, the clip's drive path (see :func:`camera_drive_path`),
+    URL-encoded with the drive's colon left as is. The same camera
+    answers ``<Status>-5</Status>`` to ``str=/DCIM/Movie/X.MP4`` and
+    keeps the file.
 
     The camera answers 200 whatever happened, so the delete counts as
     made only when its reply says so: ``<Status>0</Status>``. Returns
@@ -125,7 +146,8 @@ def delete_dashcam_file(
             filename, filepath,
         )
         return False
-    url = f"{base_url}/?custom=1&cmd=4003&str={path}"
+    url = (f"{base_url}/?custom=1&cmd=4003&str="
+           + urllib.parse.quote(camera_drive_path(filepath), safe=":"))
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             if not 200 <= getattr(resp, "status", 0) < 300:
@@ -165,6 +187,7 @@ __all__ = [
     "TruncatedRead",
     "Recording",
     "ProgressSink",
+    "camera_drive_path",
     "dashcam_path",
     "delete_dashcam_file",
     "download_file",

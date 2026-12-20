@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Delete from dashcam failed on the A229 Pro** with Status -5 and left the clip on the card. The delete now sends the camera's drive path (`A:\DCIM\Movie\…`).
+
 ## v2.8 — 2026-11-17
 
 ### Added
