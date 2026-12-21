@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## v2.9 — 2026-12-21
 
 ### Added
 
 - **Delete read-only clips from the dashcam**: `DELETE_RO_AFTER_DOWNLOAD` (Settings → Sync, off by default) extends delete-after-download, with its local-copy and size checks, and the Queue's *Delete from camera* action to the camera's `RO/` clips.
 - **Proxmox LXC scripts**: `proxmox/ct/viofosync.sh` creates a Debian 13 container running viofosync as a systemd service, and updates it when run inside the container. `proxmox/viofosync-storage.sh` puts the recordings on a Proxmox NFS storage. See *Proxmox LXC* in the README.
-- **nginx can serve video.** An optional config, `nginx/viofosync.conf`, serves clip and export video straight from the recordings folder, checking the login with the app. See *Serving video through nginx* in the README.
+- **nginx can serve video.** An optional config, `nginx/viofosync.conf`, serves clip and export video straight from the recordings folder, checking the login with the app. See *Serving video through nginx* in the README. Contributed by [@ellneal](https://github.com/ellneal) (#40).
 
 ### Fixed
 
